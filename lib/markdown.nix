@@ -277,7 +277,7 @@ rec {
       name =
         if args ? name && args.name != null then args.name
         else if fm ? name then fm.name
-        else throw "agent-bundle: promptFromMarkdown: pass \`name\` or let the frontmatter provide it";
+        else throw "agent-bundle: promptFromMarkdown: pass `name` or let the frontmatter provide it";
       extra = removeAttrs fm [
         "name"
         "description"

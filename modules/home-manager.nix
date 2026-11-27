@@ -174,7 +174,7 @@ in
           subdir = lib.mkOption {
             type = lib.types.str;
             example = "share/skills/workmux";
-            description = "Directory inside the package holding the skills (e.g. "share/skills/workmux"); the link is <package>/<subdir>/<name>.";
+            description = "Directory inside the package holding the skills (e.g. \"share/skills/workmux\"); the link is <package>/<subdir>/<name>.";
           };
           names = lib.mkOption {
             type = lib.types.listOf lib.types.str;
