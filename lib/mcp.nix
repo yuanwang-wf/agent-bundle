@@ -1,9 +1,14 @@
-# MCP server list -> mcp.json derivation, per target (pi | cursor).
+# MCP server list -> mcp.json / mcp_config.json derivation, per target
+# (pi | cursor | antigravity).
 #
 # `target = "pi"` writes Pi's shape: exposure keys and Pi's `$NAME` env
 # interpolation, plus `{ enabled = false; }` entries for servers kept but
-# disconnected. `target = "cursor"` writes Cursor's shape: same servers
-# minus Pi's exposure keys, with `$NAME` rewritten to Cursor's `${env:NAME}`.
+# disconnected.
+# `target = "cursor"` writes Cursor's shape: same servers minus Pi's exposure
+# keys, with `$NAME` rewritten to Cursor's `${env:NAME}`.
+# `target = "antigravity"` writes Antigravity's `mcp_config.json` shape: same
+# enabled servers minus Pi-only/unsupported keys, keeping values literal (no
+# `${env:NAME}` rewrite — Antigravity does not expand JSON env templates).
 #
 # Stdio servers that need CLI tools get a PATH-setting wrapper: Pi does not
 # expand `env.PATH`, so prefixing it there would silently break.
@@ -15,15 +20,28 @@
   target ? "pi",
 }:
 let
-  forCursor = target == "cursor";
+  validTargets = [
+    "pi"
+    "cursor"
+    "antigravity"
+  ];
+  checkedTarget =
+    assert lib.assertMsg (lib.elem target validTargets)
+      "agent-bundle: unknown MCP target '${target}' (expected one of: ${lib.concatStringsSep ", " validTargets})";
+    target;
 
-  enabled = lib.filterAttrs (_: server: server.enable && (!forCursor || server.enabled)) servers;
+  forPi = checkedTarget == "pi";
+  forCursor = checkedTarget == "cursor";
+  forAntigravity = checkedTarget == "antigravity";
+
+  enabled = lib.filterAttrs (_: server: server.enable && (forPi || server.enabled)) servers;
 
   toCommand = value: if lib.isDerivation value then lib.getExe value else toString value;
 
   # Pi expands `$NAME` and `${NAME}` against the environment when it launches
   # a server. Cursor reads the same file but substitutes with `${env:NAME}`,
-  # so a shared value is rewritten.
+  # so a shared value is rewritten. Antigravity does not expand `${env:NAME}`,
+  # so values stay literal there.
   substituteEnv =
     value:
     if !forCursor then
@@ -79,14 +97,29 @@ let
         "type"
       ];
 
-      shared = if forCursor then lib.removeAttrs json cursorDrop else json;
+      # Antigravity's mcp_config.json accepts stdio (command, args, env, cwd)
+      # and Streamable HTTP (url, headers). Strip Pi-only and unsupported keys.
+      antigravityDrop = cursorDrop ++ [
+        "oauth"
+        "timeout"
+      ];
+
+      shared =
+        if forCursor then
+          lib.removeAttrs json cursorDrop
+        else if forAntigravity then
+          lib.removeAttrs json antigravityDrop
+        else
+          json;
     in
     if server.enabled then
       if server.url != null then lib.removeAttrs shared [ "command" ] else shared
     else
       { enabled = false; };
+
+  fileName = if forAntigravity then "antigravity-mcp_config.json" else "${checkedTarget}-mcp.json";
 in
 if enabled == { } then
   null
 else
-  pkgs.writeText "${target}-mcp.json" (builtins.toJSON { mcpServers = lib.mapAttrs entry enabled; })
+  pkgs.writeText fileName (builtins.toJSON { mcpServers = lib.mapAttrs entry enabled; })

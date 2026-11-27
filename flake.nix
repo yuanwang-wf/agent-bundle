@@ -1,5 +1,5 @@
 {
-  description = "Package AI-agent skills and MCP servers once, link them into pi and Cursor";
+  description = "Package AI-agent skills and MCP servers once, link them into pi, Cursor and Antigravity";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -52,12 +52,18 @@
         mcpServers = {
           docs = {
             url = "https://example.com/mcp";
+            exposure = "deferred";
+            timeout = 30;
             headers = {
               Authorization = "Bearer \${DOCS_TOKEN}";
             };
           };
           local = {
             command = "/bin/echo";
+          };
+          disabled-one = {
+            command = "/bin/false";
+            enabled = false;
           };
         };
       };
@@ -91,6 +97,11 @@
             mkBundle // {
               inherit pkgs;
               name = "agent-bundle-check";
+              tools = [
+                "pi"
+                "cursor"
+                "antigravity"
+              ];
             }
           );
         in
@@ -114,9 +125,50 @@
           bundle-layout = pkgs.runCommandLocal "agent-bundle-check" { } ''
             test -f ${pkg}/pi/mcp.json
             test -f ${pkg}/cursor/mcp.json
+            test -f ${pkg}/antigravity/mcp_config.json
             test -f ${pkg}/skills/example-skill/SKILL.md
+            grep -Fq '${"$"}{env:DOCS_TOKEN}' ${pkg}/cursor/mcp.json
+            ! grep -Fq '${"$"}{env:DOCS_TOKEN}' ${pkg}/antigravity/mcp_config.json
+            ! grep -Fq '"exposure"' ${pkg}/antigravity/mcp_config.json
+            ! grep -Fq '"timeout"' ${pkg}/antigravity/mcp_config.json
+            ! grep -Fq '"disabled-one"' ${pkg}/antigravity/mcp_config.json
+            grep -Fq '"disabled-one"' ${pkg}/pi/mcp.json
             touch $out
           '';
+
+          hm-defaults =
+            let
+              hmConfig = home-manager.lib.homeManagerConfiguration {
+                inherit pkgs;
+                modules = [
+                  self.homeManagerModules.default
+                  {
+                    home = {
+                      username = "test";
+                      homeDirectory = "/home/test";
+                      stateVersion = "25.05";
+                    };
+                    programs.agent-bundle = mkBundle // {
+                      enable = true;
+                      tools = [
+                        "pi"
+                        "antigravity"
+                      ];
+                    };
+                  }
+                ];
+              };
+              files = hmConfig.config.home.file;
+            in
+            assert files ? ".pi/agent/skills/example-skill";
+            assert files ? ".gemini/config/skills/example-skill";
+            assert !(files ? ".cursor/skills/example-skill");
+            assert files ? ".pi/agent/mcp.json";
+            assert lib.hasSuffix "/pi/mcp.json" files.".pi/agent/mcp.json".source;
+            assert files ? ".gemini/config/mcp_config.json";
+            assert lib.hasSuffix "/antigravity/mcp_config.json" files.".gemini/config/mcp_config.json".source;
+            assert !(files ? ".cursor/mcp.json");
+            pkgs.runCommandLocal "agent-bundle-hm-defaults" { } "touch $out";
 
           hm-eval =
             let
@@ -132,9 +184,15 @@
                     };
                     programs.agent-bundle = mkBundle // {
                       enable = true;
+                      tools = [
+                        "pi"
+                        "cursor"
+                        "antigravity"
+                      ];
                       skillDirs = [
                         ".pi/agent/skills"
                         ".cursor/skills"
+                        ".gemini/config/skills"
                         ".claude/skills"
                       ];
                       skillSources = [
@@ -162,6 +220,7 @@
                       mcpDirs = [
                         ".pi/agent"
                         ".cursor"
+                        ".gemini/config"
                         ".claude"
                       ];
                     };
@@ -171,20 +230,28 @@
               files = hmConfig.config.home.file;
             in
             # Per-skill links (mics-skills shape). The package skill is scoped
-            # to the pi dir: no cursor/claude links for it.
+            # to the pi dir: no cursor/claude/antigravity links for it.
             assert files ? ".pi/agent/skills/example-skill";
+            assert files ? ".gemini/config/skills/example-skill";
             assert lib.hasPrefix "/nix/store" files.".pi/agent/skills/example-skill".source;
             assert files ? ".pi/agent/skills/cat-one";
             assert files.".pi/agent/skills/cat-one".source == "${fakePkg pkgs}/share/skills/cat/cat-one";
             assert !(files ? ".cursor/skills/cat-one");
             assert !(files ? ".cursor/skills/cat-two");
+            assert !(files ? ".gemini/config/skills/cat-one");
             assert !(files ? ".claude/skills/cat-one");
             assert files ? ".pi/agent/skills/cat-raw";
             assert files.".pi/agent/skills/cat-raw".recursive;
             assert !(files ? ".cursor/skills/cat-raw");
+            assert !(files ? ".gemini/config/skills/cat-raw");
             assert !(files ? ".claude/skills/cat-raw");
             assert files ? ".pi/agent/mcp.json";
+            assert lib.hasSuffix "/pi/mcp.json" files.".pi/agent/mcp.json".source;
             assert files ? ".cursor/mcp.json";
+            assert lib.hasSuffix "/cursor/mcp.json" files.".cursor/mcp.json".source;
+            assert files ? ".gemini/config/mcp_config.json";
+            assert lib.hasSuffix "/antigravity/mcp_config.json" files.".gemini/config/mcp_config.json".source;
+            assert !(files ? ".gemini/config/mcp.json");
             assert files ? ".claude/mcp.json";
             pkgs.runCommandLocal "agent-bundle-hm-eval" { } "touch $out";
         }

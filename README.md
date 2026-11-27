@@ -1,7 +1,7 @@
 # agent-bundle
 
 Package AI-agent **skills** and **MCP servers** once, and link the result
-into **pi** and **Cursor** — declaratively, through Home Manager.
+into **pi**, **Cursor**, and **Antigravity** — declaratively, through Home Manager.
 
 This is a standalone repo. It renders skills with a small internal engine
 instead of depending on flake-prompt, and renders `mcp.json` with a small
@@ -17,6 +17,7 @@ $out/
   skills/<name>/SKILL.md                 (+ extra files)
   pi/mcp.json                            (when any pi mcpServers are enabled)
   cursor/mcp.json                        (when any cursor mcpServers are enabled)
+  antigravity/mcp_config.json            (when any antigravity mcpServers are enabled)
 ```
 
 The module links the prompt skills from the bundle's tree, each package skill
@@ -122,11 +123,14 @@ programs.agent-bundle = {
   `name`, `description`, optional `disable-model-invocation`, plus any
   `extraFrontmatter`) — one shared tree, linked into whatever `skillDirs`
   points at. Extra files are copied next to `SKILL.md`.
-- **MCP servers** are rendered to `mcp.json` per tool. Pi keeps its
-  exposure keys and `$NAME` env interpolation; Cursor gets the same servers
-  minus Pi-only keys, with `$NAME` rewritten to `${env:NAME}`. Servers with
-  `enabled = false` stay listed for Pi but keep disconnected; Cursor skips
-  them entirely.
+- **MCP servers** are rendered per tool. Pi keeps its exposure keys and
+  `$NAME` env interpolation (`pi/mcp.json`); Cursor gets the same servers
+  minus Pi-only keys, with `$NAME` rewritten to `${env:NAME}`
+  (`cursor/mcp.json`); Antigravity gets the enabled servers minus Pi-only and
+  unsupported keys with literal values (`antigravity/mcp_config.json`, linked
+  into `~/.gemini/config/mcp_config.json`). Servers with `enabled = false`
+  stay listed for Pi but keep disconnected; Cursor and Antigravity skip them
+  entirely.
 - **Not packaged**: instructions, commands, and agents. They are rejected
   at eval time with an explicit error — use flake-prompt for those.
 - Package skills (`packageSkills`) are linked per-skill from each package's

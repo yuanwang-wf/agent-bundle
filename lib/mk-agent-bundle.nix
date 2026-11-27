@@ -2,9 +2,11 @@
 #   $out/skills/<name>/SKILL.md            (+ extra files)
 #   $out/pi/mcp.json                       (when any pi mcpServers are enabled)
 #   $out/cursor/mcp.json                   (when any cursor mcpServers are enabled)
-# Skills are identical across pi and cursor (both read plain SKILL.md), so
-# there is one shared skills tree; the module symlinks each referenced skill
-# per-skill into every skillDirs entry (same pattern as mics-skills).
+#   $out/antigravity/mcp_config.json       (when any antigravity mcpServers are enabled)
+# Skills are identical across pi, cursor and antigravity (all read plain
+# SKILL.md), so there is one shared skills tree; the module symlinks each
+# referenced skill per-skill into every skillDirs entry (same pattern as
+# mics-skills).
 # Package skills are linked straight from each package's share/skills tree —
 # they are not copied into the bundle.
 { lib }:
@@ -52,10 +54,10 @@ let
     servers: target:
     let
       enabled =
-        if target == "cursor" then
-          lib.filterAttrs (_: s: s.enable && s.enabled) servers
+        if target == "pi" then
+          lib.filterAttrs (_: s: s.enable) servers
         else
-          lib.filterAttrs (_: s: s.enable) servers;
+          lib.filterAttrs (_: s: s.enable && s.enabled) servers;
     in
     enabled != { };
 
@@ -93,6 +95,7 @@ in
       enabledTools = lib.filter (t: lib.elem t tools) [
         "pi"
         "cursor"
+        "antigravity"
       ];
 
       rendered = map (p: skillsLib.renderSkill (skillsLib.evalPrompt p)) prompts;
@@ -138,6 +141,15 @@ in
           }
         else
           null;
+      antigravityMcp =
+        if lib.elem "antigravity" enabledTools then
+          mcp {
+            inherit pkgs;
+            inherit servers;
+            target = "antigravity";
+          }
+        else
+          null;
     in
     if duplicateNames == [ ] then
       pkgs.runCommandLocal name { } (
@@ -152,6 +164,10 @@ in
         + lib.optionalString (cursorMcp != null) ''
           mkdir -p "$out/cursor"
           cp ${cursorMcp} "$out/cursor/mcp.json"
+        ''
+        + lib.optionalString (antigravityMcp != null) ''
+          mkdir -p "$out/antigravity"
+          cp ${antigravityMcp} "$out/antigravity/mcp_config.json"
         ''
       )
     else

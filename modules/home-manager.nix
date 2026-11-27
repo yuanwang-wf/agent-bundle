@@ -1,16 +1,19 @@
-# home-manager module: link the packaged skills and mcp.json into the user's
+# home-manager module: link the packaged skills and MCP configs into the user's
 # home.
 #
-#   <skillDir>/<skill>  ->  $out/skills/<skill>           (prompt skills, from the bundle)
-#   <skillDir>/<name>   ->  <pkg>/<subdir>/<name>   (package skills, per-skill, into entry skillDirs)
-#   <skillDir>/<name>   ->  <source>                 (raw source skills, recursive)
-#   <mcpDir>/mcp.json   ->  $out/<tool>/mcp.json          (when any servers)
+#   <skillDir>/<skill>              ->  $out/skills/<skill>              (prompt skills, from the bundle)
+#   <skillDir>/<name>               ->  <pkg>/<subdir>/<name>            (package skills, per-skill, into entry skillDirs)
+#   <skillDir>/<name>               ->  <source>                         (raw source skills, recursive)
+#   .pi/agent/mcp.json              ->  $out/pi/mcp.json                 (when pi enabled + servers)
+#   .cursor/mcp.json                ->  $out/cursor/mcp.json             (when cursor enabled + servers)
+#   .gemini/config/mcp_config.json  ->  $out/antigravity/mcp_config.json (when antigravity enabled + servers)
+#   <otherMcpDir>/mcp.json          ->  $out/<tool>/mcp.json             (extra custom mcpDirs)
 #
 # Per-skill links, same shape as mics-skills' home.file — they coexist with
 # per-file links (flake-prompt) in the same directory. `<skillDir>` and
 # `<mcpDir>` come from `programs.agent-bundle.skillDirs` / `.mcpDirs` — one
 # per agent harness, same shape as mics-skills' `skillDirs`. Defaults: the
-# skills / mcp.json parent dirs of the enabled tools.
+# skills / MCP config parent dirs of the enabled tools.
 { lib }:
 
 { config, pkgs, ... }:
@@ -83,28 +86,52 @@ let
     ) cfg.skillSources
   );
 
-  # mcp.json goes into every mcpDirs entry.
-  mcpLinks =
-    lib.optionalAttrs (lib.elem "pi" cfg.tools && hasMcp "pi") (
-      lib.listToAttrs (
-        map (
-          dir:
-          lib.nameValuePair "${dir}/mcp.json" {
-            source = "${bundle}/pi/mcp.json";
-          }
-        ) cfg.mcpDirs
+  # Each tool-owned MCP dir gets that tool's rendered config (and filename:
+  # Antigravity reads `mcp_config.json`, while Pi and Cursor read `mcp.json`).
+  # Extra dirs in `mcpDirs` (e.g. `.claude`) get `mcp.json` from the cleanest
+  # available non-Pi config (cursor > pi > antigravity).
+  mcpLinkForDir =
+    dir:
+    if dir == ".pi/agent" then
+      lib.optional (lib.elem "pi" cfg.tools && hasMcp "pi") (
+        lib.nameValuePair "${dir}/mcp.json" {
+          source = "${bundle}/pi/mcp.json";
+        }
       )
-    )
-    // lib.optionalAttrs (lib.elem "cursor" cfg.tools && hasMcp "cursor") (
-      lib.listToAttrs (
-        map (
-          dir:
-          lib.nameValuePair "${dir}/mcp.json" {
-            source = "${bundle}/cursor/mcp.json";
-          }
-        ) cfg.mcpDirs
+    else if dir == ".cursor" then
+      lib.optional (lib.elem "cursor" cfg.tools && hasMcp "cursor") (
+        lib.nameValuePair "${dir}/mcp.json" {
+          source = "${bundle}/cursor/mcp.json";
+        }
       )
-    );
+    else if dir == ".gemini/config" then
+      lib.optional (lib.elem "antigravity" cfg.tools && hasMcp "antigravity") (
+        lib.nameValuePair "${dir}/mcp_config.json" {
+          source = "${bundle}/antigravity/mcp_config.json";
+        }
+      )
+    else if lib.elem "cursor" cfg.tools && hasMcp "cursor" then
+      [
+        (lib.nameValuePair "${dir}/mcp.json" {
+          source = "${bundle}/cursor/mcp.json";
+        })
+      ]
+    else if lib.elem "pi" cfg.tools && hasMcp "pi" then
+      [
+        (lib.nameValuePair "${dir}/mcp.json" {
+          source = "${bundle}/pi/mcp.json";
+        })
+      ]
+    else if lib.elem "antigravity" cfg.tools && hasMcp "antigravity" then
+      [
+        (lib.nameValuePair "${dir}/mcp.json" {
+          source = "${bundle}/antigravity/mcp_config.json";
+        })
+      ]
+    else
+      [ ];
+
+  mcpLinks = lib.listToAttrs (lib.concatMap mcpLinkForDir (lib.unique cfg.mcpDirs));
 
   links = lib.mkMerge [
     promptLinks
@@ -115,36 +142,40 @@ let
 in
 {
   options.programs.agent-bundle = {
-    enable = lib.mkEnableOption "agent-bundle: package skills and MCP servers for pi and cursor";
+    enable = lib.mkEnableOption "agent-bundle: package skills and MCP servers for pi, cursor and antigravity";
 
     tools = lib.mkOption {
       type = lib.types.listOf (
         lib.types.enum [
           "pi"
           "cursor"
+          "antigravity"
         ]
       );
       default = [
         "pi"
         "cursor"
       ];
-      description = "Which agent tools to render mcp.json for and that skills are meant for.";
+      description = "Which agent tools to render MCP configs for and that skills are meant for.";
     };
 
     mcpDirs = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      # Default: the mcp.json parent dirs of the enabled tools.
+      # Default: the MCP config parent dirs of the enabled tools.
       default =
         lib.optionals (lib.elem "pi" config.programs.agent-bundle.tools) [ ".pi/agent" ]
-        ++ lib.optionals (lib.elem "cursor" config.programs.agent-bundle.tools) [ ".cursor" ];
+        ++ lib.optionals (lib.elem "cursor" config.programs.agent-bundle.tools) [ ".cursor" ]
+        ++ lib.optionals (lib.elem "antigravity" config.programs.agent-bundle.tools) [ ".gemini/config" ];
       example = lib.literalExpression ''
-        [ ".pi/agent" ".claude" ]
+        [ ".pi/agent" ".cursor" ".gemini/config" ".claude" ]
       '';
       description = ''
-        Directories (relative to `$HOME`) into which each tool's mcp.json is
-        symlinked. One entry per agent harness, same shape as mics-skills'
-        `skillDirs`. Default: the mcp.json parent dirs of the enabled tools
-        (`.pi/agent` for pi, `.cursor` for cursor).
+        Directories (relative to `$HOME`) into which each tool's MCP config is
+        symlinked (`mcp_config.json` for `.gemini/config`, `mcp.json` for all
+        others). One entry per agent harness, same shape as mics-skills'
+        `skillDirs`. Default: the MCP parent dirs of the enabled tools
+        (`.pi/agent` for pi, `.cursor` for cursor, `.gemini/config` for
+        antigravity).
       '';
     };
 
@@ -153,9 +184,12 @@ in
       # Default: the skills dirs of the enabled tools.
       default =
         lib.optionals (lib.elem "pi" config.programs.agent-bundle.tools) [ ".pi/agent/skills" ]
-        ++ lib.optionals (lib.elem "cursor" config.programs.agent-bundle.tools) [ ".cursor/skills" ];
+        ++ lib.optionals (lib.elem "cursor" config.programs.agent-bundle.tools) [ ".cursor/skills" ]
+        ++ lib.optionals (lib.elem "antigravity" config.programs.agent-bundle.tools) [
+          ".gemini/config/skills"
+        ];
       example = lib.literalExpression ''
-        [ ".claude/skills" ".pi/agent/skills" ]
+        [ ".claude/skills" ".pi/agent/skills" ".gemini/config/skills" ]
       '';
       description = ''
         Directories (relative to `$HOME`) into which the packaged skills are

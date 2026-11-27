@@ -120,6 +120,16 @@ lib.runTests {
     expected = true;
   };
 
+  testHasMcpAntigravityExcludesDisabled = {
+    expr = hasMcp (normalizeServers {
+      local = {
+        command = "/bin/echo";
+        enabled = false;
+      };
+    }) "antigravity";
+    expected = false;
+  };
+
   testHasMcpPiListsDisabled = {
     expr = hasMcp (normalizeServers {
       local = {
