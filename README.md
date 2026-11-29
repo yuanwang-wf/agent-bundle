@@ -83,6 +83,16 @@ programs.agent-bundle = {
     }
   ];
 
+  # Harness plugins (plugin.json + skills/ + agents/ + rules/ + hooks.json +
+  # mcp_config.json) — linked as-is into pluginDirs (default:
+  # `.gemini/config/plugins` when `antigravity` is enabled):
+  plugins = [
+    {
+      name = "pstack";
+      source = inputs.pstack-all + /harness/pstack/antigravity;
+    }
+  ];
+
   mcpServers = {
     Amplitude = {
       type = "http";
@@ -141,6 +151,10 @@ programs.agent-bundle = {
   directory as-is — the whole tree goes out (e.g. a whole `skills/` dir of
   upstream Emacs skills) — same per-entry `skillDirs` scope as package
   skills.
+- Plugins (`plugins`) link a plugin directory as-is into `pluginDirs`
+  (`<pluginDir>/<name>`, defaulting to `.gemini/config/plugins` when
+  `antigravity` is enabled) so manifests, skills, agents, hooks, rules, and
+  relative docs paths stay intact.
 - Skills with the same name are rejected (duplicate).
 - Skill file paths must be relative and must not contain `..`.
 

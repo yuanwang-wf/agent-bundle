@@ -4,6 +4,7 @@
 #   <skillDir>/<skill>              ->  $out/skills/<skill>              (prompt skills, from the bundle)
 #   <skillDir>/<name>               ->  <pkg>/<subdir>/<name>            (package skills, per-skill, into entry skillDirs)
 #   <skillDir>/<name>               ->  <source>                         (raw source skills, recursive)
+#   <pluginDir>/<name>              ->  <source>                         (plugins, linked as-is)
 #   .pi/agent/mcp.json              ->  $out/pi/mcp.json                 (when pi enabled + servers)
 #   .cursor/mcp.json                ->  $out/cursor/mcp.json             (when cursor enabled + servers)
 #   .gemini/config/mcp_config.json  ->  $out/antigravity/mcp_config.json (when antigravity enabled + servers)
@@ -86,6 +87,23 @@ let
     ) cfg.skillSources
   );
 
+  # Plugins link each plugin root directory straight into pluginDirs (single
+  # directory symlink so sibling plugin.json, agents/, docs/ and relative
+  # links inside skills stay intact).
+  pluginLinks = lib.listToAttrs (
+    lib.concatMap (
+      item:
+      lib.concatMap (
+        dir:
+        [
+          (lib.nameValuePair "${dir}/${item.name}" {
+            source = item.source;
+          })
+        ]
+      ) (if item.pluginDirs != null then item.pluginDirs else cfg.pluginDirs)
+    ) cfg.plugins
+  );
+
   # Each tool-owned MCP dir gets that tool's rendered config (and filename:
   # Antigravity reads `mcp_config.json`, while Pi and Cursor read `mcp.json`).
   # Extra dirs in `mcpDirs` (e.g. `.claude`) get `mcp.json` from the cleanest
@@ -137,6 +155,7 @@ let
     promptLinks
     packageLinks
     skillSourceLinks
+    pluginLinks
     mcpLinks
   ];
 in
@@ -278,6 +297,61 @@ in
         goes out as-is (same shape as a hand-rolled per-dir recursive link).
         An entry can restrict the target dirs with its own skillDirs;
         defaults to the module's skillDirs.
+      '';
+    };
+
+    pluginDirs = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      # Default: the plugin dirs of enabled tools that support directory plugins.
+      default = lib.optionals (lib.elem "antigravity" config.programs.agent-bundle.tools) [
+        ".gemini/config/plugins"
+      ];
+      example = lib.literalExpression ''
+        [ ".gemini/config/plugins" ]
+      '';
+      description = ''
+        Directories (relative to `$HOME`) into which plugins are symlinked
+        (`<pluginDir>/<name>`). Default: `.gemini/config/plugins` when
+        `antigravity` is enabled in `tools`.
+      '';
+    };
+
+    plugins = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            name = lib.mkOption {
+              type = lib.types.str;
+              description = "Plugin directory name; links as `<pluginDir>/<name>`.";
+            };
+            source = lib.mkOption {
+              type = lib.types.path;
+              description = "Path to a plugin directory (containing `plugin.json` or `.antigravity-plugin/plugin.json`), linked as-is.";
+            };
+            pluginDirs = lib.mkOption {
+              type = lib.types.nullOr (lib.types.listOf lib.types.str);
+              default = null;
+              example = lib.literalExpression ''[ ".gemini/config/plugins" ]'';
+              description = "Directories to link this plugin into; defaults to the module's `pluginDirs`.";
+            };
+          };
+        }
+      );
+      default = [ ];
+      example = lib.literalExpression ''
+        [
+          {
+            name = "pstack";
+            source = inputs.pstack-all + /harness/pstack/antigravity;
+          }
+        ]
+      '';
+      description = ''
+        Plugin directories linked as-is into `pluginDirs` (`<pluginDir>/<name>`).
+        Use this for harness plugins bundling `plugin.json`, `skills/`,
+        `agents/`, `rules/`, `hooks.json`, `mcp_config.json`, or shared docs.
+        An entry can restrict or override target dirs with its own `pluginDirs`;
+        defaults to the module's `pluginDirs`.
       '';
     };
 

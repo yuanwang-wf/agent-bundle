@@ -40,6 +40,15 @@
           echo "---\nname: cat-two\ndescription: Fake2.\n---\n\n# Body\n" > "$out/share/skills/cat/cat-two/SKILL.md"
         '';
 
+      fakePlugin =
+        pkgs:
+        pkgs.runCommandLocal "fake-plugin" { } ''
+          mkdir -p "$out/skills/demo" "$out/agents"
+          echo '{"name":"demo"}' > "$out/plugin.json"
+          echo "---\nname: demo\ndescription: Demo.\n---\n\n# Body\n" > "$out/skills/demo/SKILL.md"
+          echo "---\nname: helper\ndescription: Helper.\n---\n\n# Helper\n" > "$out/agents/helper.md"
+        '';
+
       mkBundle = {
         prompts = [
           {
@@ -154,6 +163,12 @@
                         "pi"
                         "antigravity"
                       ];
+                      plugins = [
+                        {
+                          name = "demo";
+                          source = fakePlugin pkgs;
+                        }
+                      ];
                     };
                   }
                 ];
@@ -163,6 +178,11 @@
             assert files ? ".pi/agent/skills/example-skill";
             assert files ? ".gemini/config/skills/example-skill";
             assert !(files ? ".cursor/skills/example-skill");
+            assert files ? ".gemini/config/plugins/demo";
+            assert files.".gemini/config/plugins/demo".source == fakePlugin pkgs;
+            assert !(files.".gemini/config/plugins/demo".recursive or false);
+            assert !(files ? ".pi/agent/plugins/demo");
+            assert !(files ? ".cursor/plugins/demo");
             assert files ? ".pi/agent/mcp.json";
             assert lib.hasSuffix "/pi/mcp.json" files.".pi/agent/mcp.json".source;
             assert files ? ".gemini/config/mcp_config.json";
@@ -215,6 +235,21 @@
                           skillDirs = [ ".pi/agent/skills" ];
                         }
                       ];
+                      pluginDirs = [
+                        ".gemini/config/plugins"
+                        ".custom/plugins"
+                      ];
+                      plugins = [
+                        {
+                          name = "demo-all";
+                          source = fakePlugin pkgs;
+                        }
+                        {
+                          name = "demo-scoped";
+                          source = fakePlugin pkgs;
+                          pluginDirs = [ ".gemini/config/plugins" ];
+                        }
+                      ];
                       # mcpDirs are independent of tools: a dir that no tool
                       # owns is still linked, as is a tool's own parent dir.
                       mcpDirs = [
@@ -245,6 +280,10 @@
             assert !(files ? ".cursor/skills/cat-raw");
             assert !(files ? ".gemini/config/skills/cat-raw");
             assert !(files ? ".claude/skills/cat-raw");
+            assert files ? ".gemini/config/plugins/demo-all";
+            assert files ? ".custom/plugins/demo-all";
+            assert files ? ".gemini/config/plugins/demo-scoped";
+            assert !(files ? ".custom/plugins/demo-scoped");
             assert files ? ".pi/agent/mcp.json";
             assert lib.hasSuffix "/pi/mcp.json" files.".pi/agent/mcp.json".source;
             assert files ? ".cursor/mcp.json";
