@@ -1,14 +1,15 @@
 # agent-bundle
 
 Package AI-agent **skills** and **MCP servers** once, and link the result
-into **pi**, **Cursor**, and **Antigravity** — declaratively, through Home Manager.
+into **pi**, **Cursor**, **Antigravity**, and **Autolith** — declaratively,
+through Home Manager.
 
 This is a standalone repo. It renders skills with a small internal engine
-instead of depending on flake-prompt, and renders `mcp.json` with a small
-internal renderer instead of depending on pi-flake (the two pieces that
-need tool-specific knowledge are exactly the two tools this repo packages).
+instead of depending on flake-prompt, and renders MCP configs with a small
+internal renderer instead of depending on pi-flake (the pieces that need
+tool-specific knowledge are exactly the tools this repo packages).
 If you already use flake-prompt or pi-flake, their path is unchanged — this
-repo coexists; it just does the pi+Cursor slice in one package.
+repo coexists; it just does the multi-harness slice in one package.
 
 A bundle is a derivation with this tree (prompt skills only — package skills are linked directly from their packages):
 
@@ -18,6 +19,7 @@ $out/
   pi/mcp.json                            (when any pi mcpServers are enabled)
   cursor/mcp.json                        (when any cursor mcpServers are enabled)
   antigravity/mcp_config.json            (when any antigravity mcpServers are enabled)
+  autolith/mcp.sexp                      (when any autolith mcpServers are enabled)
 ```
 
 The module links the prompt skills from the bundle's tree, each package skill
@@ -42,8 +44,9 @@ imports = [ inputs.agent-bundle.homeManagerModules.default ];
 programs.agent-bundle = {
   enable = true;
   # Default: the skills dirs of the enabled `tools`. Replace/augment with:
-  # skillDirs = [ ".pi/agent/skills" ".cursor/skills" ".claude/skills" ];
-  # mcpDirs = [ ".pi/agent" ".cursor" ".claude" ];
+  # skillDirs = [ ".pi/agent/skills" ".cursor/skills" ".config/autolith/skills" ];
+  # mcpDirs = [ ".pi/agent" ".cursor" ];  # JSON tools only
+  # Autolith MCP lands at autolithMcpPath (default ".config/autolith/mcp.sexp")
 
   prompts = [
     {
@@ -100,30 +103,38 @@ programs.agent-bundle = {
     };
     docs = {
       url = "https://example.com/mcp";
-      headers.Authorization = "Bearer \${DOCS_TOKEN}";
+      # Whole-value `$NAME` / `${NAME}`:
+      #   pi: kept as `$NAME`
+      #   cursor: rewritten to `${env:NAME}`
+      #   antigravity: kept literal
+      #   autolith: rewritten to ("Authorization" :environment "DOCS_TOKEN")
+      headers.Authorization = "$DOCS_TOKEN";
     };
   };
 }
 ```
 
 Home Manager then links each prompt skill per-skill from the bundle tree,
-each package skill per-skill from the package, and `<mcpDir>/mcp.json` for
-every `mcpDirs` entry and each tool with a server set. Links are `<skillDir>/<name>`
-per `skillDirs` entry and `<mcpDir>/mcp.json` per `mcpDirs` entry — they
+each package skill per-skill from the package, and each tool-owned MCP
+config for every `mcpDirs` entry. Autolith gets `<autolithMcpPath>`
+(`mcp.sexp`). Links are `<skillDir>/<name>` per `skillDirs` entry — they
 coexist with per-file links (e.g. flake-prompt) in the same directories.
 
 ```nix
 programs.agent-bundle = {
+  tools = [ "pi" "cursor" "antigravity" "autolith" ];
   skillDirs = [
     ".pi/agent/skills"
     ".cursor/skills"
     ".claude/skills"
+    ".config/autolith/skills"
   ];
   mcpDirs = [
     ".pi/agent"
     ".cursor"
     ".claude"
   ];
+  # autolithMcpPath = ".config/autolith/mcp.sexp";  # default
 };
 ```
 
@@ -132,15 +143,18 @@ programs.agent-bundle = {
 - **Skills** are rendered as `SKILL.md` (JSON-scalar frontmatter:
   `name`, `description`, optional `disable-model-invocation`, plus any
   `extraFrontmatter`) — one shared tree, linked into whatever `skillDirs`
-  points at. Extra files are copied next to `SKILL.md`.
+  points at. Extra files are copied next to `SKILL.md`. Autolith accepts
+  the same Agent Skills `SKILL.md` format under `~/.config/autolith/skills/`.
 - **MCP servers** are rendered per tool. Pi keeps its exposure keys and
   `$NAME` env interpolation (`pi/mcp.json`); Cursor gets the same servers
   minus Pi-only keys, with `$NAME` rewritten to `${env:NAME}`
   (`cursor/mcp.json`); Antigravity gets the enabled servers minus Pi-only and
   unsupported keys with literal values (`antigravity/mcp_config.json`, linked
-  into `~/.gemini/config/mcp_config.json`). Servers with `enabled = false`
-  stay listed for Pi but keep disconnected; Cursor and Antigravity skip them
-  entirely.
+  into `~/.gemini/config/mcp_config.json`); Autolith gets an S-expression
+  `mcp.sexp` (`:version 1 :servers …`), with whole-value `$NAME` / `${NAME}`
+  rewritten to `("KEY" :environment "NAME")`. Servers with `enabled = false`
+  stay listed for Pi but keep disconnected; Cursor, Antigravity, and Autolith
+  skip them entirely.
 - **Not packaged**: instructions, commands, and agents. They are rejected
   at eval time with an explicit error — use flake-prompt for those.
 - Package skills (`packageSkills`) are linked per-skill from each package's
@@ -166,30 +180,35 @@ programs.agent-bundle = {
 | `enabled` | bool | `true` | `false`: listed but disconnected (Pi only) |
 | `type` | null/`"stdio"`/`"http"`/`"streamable-http"` | `null` | inferred from `command`/`url` |
 | `command` | str/package | `null` | stdio; required unless `url` set |
-| `args` | list of str/package | `[]` | |
-| `env` | attrs | `{}` | `$NAME` refs stay literal (secrets stay out of the store) |
+| `args` | list of str/package | `[]` | Autolith: `:arguments` |
+| `env` | attrs | `{}` | `$NAME` refs stay literal for pi/antigravity; rewritten per tool |
 | `headers` | attrs | `{}` | same `$NAME` rule |
-| `cwd` | str | `null` | |
+| `cwd` | str | `null` | Autolith: `:directory` (default `:workspace`) |
 | `url` | str | `null` | HTTP endpoint; required unless `command` set |
 | `oauth` | attrs | `{}` | |
-| `timeout` | int | `null` | per-request seconds (Pi default 60) |
+| `timeout` | int | `null` | per-request seconds (Pi default 60); Autolith: `:tool-timeout-seconds` |
 | `exposure` | null/`"codemode"`/`"codemode-deferred"`/`"deferred"`/`"direct"`/`"hidden"` | `null` | Pi only |
 | `toolExposure` | attrs | `{}` | Pi only, per-tool overrides |
 | `description` | str | `null` | Pi only, one sentence |
 | `packages` | list of packages | `[]` | stdio servers needing CLI tools: generates a PATH-setting wrapper |
+| `approval` | null/`"prompt"`/`"read-only"`/`"allow"`/`"deny"` | `null` | Autolith only; defaults to `:prompt` |
 
 Server names must match `[A-Za-z0-9_-]+`. A name with a space or other
 characters is rejected at eval time.
+
+Whole-value env refs (`$NAME` or `${NAME}`) are tool-specific. Mixed
+strings such as `"Bearer ${TOKEN}"` stay literals for Autolith — put the
+full value (including `Bearer `) in the environment variable instead.
 
 ## Hacking
 
 ```
 lib/skills.nix           skill eval + SKILL.md emission
-lib/mcp.nix              servers -> mcp.json, per tool
+lib/mcp.nix              servers -> mcp.json / mcp_config.json / mcp.sexp, per tool
 lib/mk-agent-bundle.nix  package builder (tree assembly)
 modules/home-manager.nix programs.agent-bundle
 tests/unit.nix           pure-eval unit tests
 ```
 
 Checks: `nix flake check` (unit tests, package-layout smoke test,
-home-manager-eval).
+autolith-layout, home-manager-eval).

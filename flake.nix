@@ -1,5 +1,5 @@
 {
-  description = "Package AI-agent skills and MCP servers once, link them into pi, Cursor and Antigravity";
+  description = "Package AI-agent skills and MCP servers once, link them into pi, Cursor, Antigravity, and Autolith";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -145,6 +145,50 @@
             touch $out
           '';
 
+          # Autolith-only: mcp.sexp shape. Whole-value `$NAME` env refs become
+          # Autolith's `("KEY" :environment "NAME")`; mixed literals stay strings.
+          autolith-layout =
+            let
+              alPkg = agentBundleLib.mkAgentBundlePackage {
+                inherit pkgs;
+                name = "agent-bundle-autolith-check";
+                tools = [ "autolith" ];
+                prompts = mkBundle.prompts;
+                mcpServers = {
+                  docs = {
+                    url = "https://example.com/mcp";
+                    headers.Authorization = "$DOCS_TOKEN";
+                    timeout = 30;
+                  };
+                  local = {
+                    command = "/bin/echo";
+                    args = [ "--stdio" ];
+                    env.SERVICE_TOKEN = "$AUTOLITH_SERVICE_TOKEN";
+                  };
+                  disabled-one = {
+                    command = "/bin/false";
+                    enabled = false;
+                  };
+                };
+              };
+            in
+            pkgs.runCommandLocal "agent-bundle-autolith-check" { } ''
+              test -f ${alPkg}/autolith/mcp.sexp
+              test ! -e ${alPkg}/pi/mcp.json
+              test ! -e ${alPkg}/cursor/mcp.json
+              test ! -e ${alPkg}/antigravity/mcp_config.json
+              grep -q '(:version 1' ${alPkg}/autolith/mcp.sexp
+              grep -q ':name "docs"' ${alPkg}/autolith/mcp.sexp
+              grep -q ':environment "DOCS_TOKEN"' ${alPkg}/autolith/mcp.sexp
+              grep -q ':tool-timeout-seconds 30' ${alPkg}/autolith/mcp.sexp
+              grep -q ':name "local"' ${alPkg}/autolith/mcp.sexp
+              grep -q ':type :stdio' ${alPkg}/autolith/mcp.sexp
+              grep -q ':environment "AUTOLITH_SERVICE_TOKEN"' ${alPkg}/autolith/mcp.sexp
+              ! grep -q 'disabled-one' ${alPkg}/autolith/mcp.sexp
+              test -f ${alPkg}/skills/example-skill/SKILL.md
+              touch $out
+            '';
+
           hm-defaults =
             let
               hmConfig = home-manager.lib.homeManagerConfiguration {
@@ -208,12 +252,14 @@
                         "pi"
                         "cursor"
                         "antigravity"
+                        "autolith"
                       ];
                       skillDirs = [
                         ".pi/agent/skills"
                         ".cursor/skills"
                         ".gemini/config/skills"
                         ".claude/skills"
+                        ".config/autolith/skills"
                       ];
                       skillSources = [
                         {
@@ -252,6 +298,7 @@
                       ];
                       # mcpDirs are independent of tools: a dir that no tool
                       # owns is still linked, as is a tool's own parent dir.
+                      # Autolith uses autolithMcpPath (mcp.sexp), not mcpDirs.
                       mcpDirs = [
                         ".pi/agent"
                         ".cursor"
@@ -268,6 +315,7 @@
             # to the pi dir: no cursor/claude/antigravity links for it.
             assert files ? ".pi/agent/skills/example-skill";
             assert files ? ".gemini/config/skills/example-skill";
+            assert files ? ".config/autolith/skills/example-skill";
             assert lib.hasPrefix "/nix/store" files.".pi/agent/skills/example-skill".source;
             assert files ? ".pi/agent/skills/cat-one";
             assert files.".pi/agent/skills/cat-one".source == "${fakePkg pkgs}/share/skills/cat/cat-one";
@@ -292,6 +340,8 @@
             assert lib.hasSuffix "/antigravity/mcp_config.json" files.".gemini/config/mcp_config.json".source;
             assert !(files ? ".gemini/config/mcp.json");
             assert files ? ".claude/mcp.json";
+            assert files ? ".config/autolith/mcp.sexp";
+            assert lib.hasSuffix "/autolith/mcp.sexp" files.".config/autolith/mcp.sexp".source;
             pkgs.runCommandLocal "agent-bundle-hm-eval" { } "touch $out";
         }
       );

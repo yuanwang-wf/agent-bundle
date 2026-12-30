@@ -130,6 +130,16 @@ lib.runTests {
     expected = false;
   };
 
+  testHasMcpAutolithExcludesDisabled = {
+    expr = hasMcp (normalizeServers {
+      local = {
+        command = "/bin/echo";
+        enabled = false;
+      };
+    }) "autolith";
+    expected = false;
+  };
+
   testHasMcpPiListsDisabled = {
     expr = hasMcp (normalizeServers {
       local = {

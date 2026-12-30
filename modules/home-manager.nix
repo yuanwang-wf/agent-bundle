@@ -8,13 +8,16 @@
 #   .pi/agent/mcp.json              ->  $out/pi/mcp.json                 (when pi enabled + servers)
 #   .cursor/mcp.json                ->  $out/cursor/mcp.json             (when cursor enabled + servers)
 #   .gemini/config/mcp_config.json  ->  $out/antigravity/mcp_config.json (when antigravity enabled + servers)
+#   .config/autolith/mcp.sexp       ->  $out/autolith/mcp.sexp           (when autolith enabled + servers)
 #   <otherMcpDir>/mcp.json          ->  $out/<tool>/mcp.json             (extra custom mcpDirs)
 #
 # Per-skill links, same shape as mics-skills' home.file — they coexist with
 # per-file links (flake-prompt) in the same directory. `<skillDir>` and
 # `<mcpDir>` come from `programs.agent-bundle.skillDirs` / `.mcpDirs` — one
 # per agent harness, same shape as mics-skills' `skillDirs`. Defaults: the
-# skills / MCP config parent dirs of the enabled tools.
+# skills / MCP config parent dirs of the enabled tools. Autolith's MCP file
+# is S-expression (`mcp.sexp`), so it is linked via `autolithMcpPath` rather
+# than via mcpDirs.
 { lib }:
 
 { config, pkgs, ... }:
@@ -149,7 +152,13 @@ let
     else
       [ ];
 
-  mcpLinks = lib.listToAttrs (lib.concatMap mcpLinkForDir (lib.unique cfg.mcpDirs));
+  mcpLinks =
+    lib.listToAttrs (lib.concatMap mcpLinkForDir (lib.unique cfg.mcpDirs))
+    // lib.optionalAttrs (lib.elem "autolith" cfg.tools && hasMcp "autolith") {
+      ${cfg.autolithMcpPath} = {
+        source = "${bundle}/autolith/mcp.sexp";
+      };
+    };
 
   links = lib.mkMerge [
     promptLinks
@@ -161,7 +170,7 @@ let
 in
 {
   options.programs.agent-bundle = {
-    enable = lib.mkEnableOption "agent-bundle: package skills and MCP servers for pi, cursor and antigravity";
+    enable = lib.mkEnableOption "agent-bundle: package skills and MCP servers for pi, cursor, antigravity, and autolith";
 
     tools = lib.mkOption {
       type = lib.types.listOf (
@@ -169,18 +178,24 @@ in
           "pi"
           "cursor"
           "antigravity"
+          "autolith"
         ]
       );
       default = [
         "pi"
         "cursor"
       ];
-      description = "Which agent tools to render MCP configs for and that skills are meant for.";
+      description = ''
+        Which agent tools to render MCP configs for and that skills are meant
+        for. `pi`/`cursor` get `mcp.json`; `antigravity` gets `mcp_config.json`;
+        `autolith` gets `mcp.sexp`.
+      '';
     };
 
     mcpDirs = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      # Default: the MCP config parent dirs of the enabled tools.
+      # Default: the MCP config parent dirs of the JSON-shaped enabled tools.
+      # Autolith is excluded — it uses `autolithMcpPath` (`mcp.sexp`).
       default =
         lib.optionals (lib.elem "pi" config.programs.agent-bundle.tools) [ ".pi/agent" ]
         ++ lib.optionals (lib.elem "cursor" config.programs.agent-bundle.tools) [ ".cursor" ]
@@ -189,12 +204,22 @@ in
         [ ".pi/agent" ".cursor" ".gemini/config" ".claude" ]
       '';
       description = ''
-        Directories (relative to `$HOME`) into which each tool's MCP config is
-        symlinked (`mcp_config.json` for `.gemini/config`, `mcp.json` for all
-        others). One entry per agent harness, same shape as mics-skills'
-        `skillDirs`. Default: the MCP parent dirs of the enabled tools
-        (`.pi/agent` for pi, `.cursor` for cursor, `.gemini/config` for
-        antigravity).
+        Directories (relative to `$HOME`) into which each JSON tool's MCP
+        config is symlinked (`mcp_config.json` for `.gemini/config`, `mcp.json`
+        for all others). One entry per agent harness, same shape as
+        mics-skills' `skillDirs`. Default: the MCP parent dirs of the enabled
+        JSON tools (`.pi/agent` for pi, `.cursor` for cursor, `.gemini/config`
+        for antigravity). Autolith is not included here — see `autolithMcpPath`.
+      '';
+    };
+
+    autolithMcpPath = lib.mkOption {
+      type = lib.types.str;
+      default = ".config/autolith/mcp.sexp";
+      description = ''
+        Home-relative path for Autolith's MCP config when `autolith` is in
+        `tools`. Autolith reads S-expressions from this file
+        (`''${XDG_CONFIG_HOME:-~/.config}/autolith/mcp.sexp`).
       '';
     };
 
@@ -206,14 +231,18 @@ in
         ++ lib.optionals (lib.elem "cursor" config.programs.agent-bundle.tools) [ ".cursor/skills" ]
         ++ lib.optionals (lib.elem "antigravity" config.programs.agent-bundle.tools) [
           ".gemini/config/skills"
+        ]
+        ++ lib.optionals (lib.elem "autolith" config.programs.agent-bundle.tools) [
+          ".config/autolith/skills"
         ];
       example = lib.literalExpression ''
-        [ ".claude/skills" ".pi/agent/skills" ".gemini/config/skills" ]
+        [ ".claude/skills" ".pi/agent/skills" ".gemini/config/skills" ".config/autolith/skills" ]
       '';
       description = ''
         Directories (relative to `$HOME`) into which the packaged skills are
         symlinked. One entry per agent harness, the same shape as mics-skills'
-        `skillDirs`. Default: the skills dirs of the enabled tools.
+        `skillDirs`. Default: the skills dirs of the enabled tools
+        (including `.config/autolith/skills` when autolith is enabled).
       '';
     };
 
@@ -387,12 +416,14 @@ in
         }
       '';
       description = ''
-        MCP servers written to both tools' mcp.json. Keys must match
-        [A-Za-z0-9_-]+; each enabled server needs `command` (stdio) or `url`
-        (HTTP). Optional fields (defaults shown): enable=true, enabled=true,
-        type=null, command=null, args=[], env={}, headers={}, cwd=null,
-        url=null, oauth={}, timeout=null, exposure=null, toolExposure={},
-        description=null, packages=[].
+        MCP servers written to each enabled tool's MCP config (`mcp.json` for
+        pi/cursor, `mcp_config.json` for antigravity, `mcp.sexp` for autolith).
+        Keys must match [A-Za-z0-9_-]+; each enabled server needs `command`
+        (stdio) or `url` (HTTP). Optional fields (defaults shown):
+        enable=true, enabled=true, type=null, command=null, args=[], env={},
+        headers={}, cwd=null, url=null, oauth={}, timeout=null, exposure=null,
+        toolExposure={}, description=null, packages=[], approval=null
+        (autolith: defaults to `:prompt`; also `:read-only`, `:allow`, `:deny`).
       '';
     };
   };

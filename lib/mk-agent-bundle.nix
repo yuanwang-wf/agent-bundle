@@ -3,10 +3,10 @@
 #   $out/pi/mcp.json                       (when any pi mcpServers are enabled)
 #   $out/cursor/mcp.json                   (when any cursor mcpServers are enabled)
 #   $out/antigravity/mcp_config.json       (when any antigravity mcpServers are enabled)
-# Skills are identical across pi, cursor and antigravity (all read plain
-# SKILL.md), so there is one shared skills tree; the module symlinks each
-# referenced skill per-skill into every skillDirs entry (same pattern as
-# mics-skills).
+#   $out/autolith/mcp.sexp                 (when any autolith mcpServers are enabled)
+# Skills are identical across tools (all read plain SKILL.md), so there is
+# one shared skills tree; the module symlinks each referenced skill
+# per-skill into every skillDirs entry (same pattern as mics-skills).
 # Package skills are linked straight from each package's share/skills tree —
 # they are not copied into the bundle.
 { lib }:
@@ -14,6 +14,13 @@
 let
   skillsLib = import ./skills.nix { inherit lib; };
   mcp = import ./mcp.nix { inherit lib; };
+
+  knownTools = [
+    "pi"
+    "cursor"
+    "antigravity"
+    "autolith"
+  ];
 
   # Raw server attrsets get the schema defaults applied so authors write
   # only what they mean.
@@ -35,6 +42,8 @@ let
       toolExposure = { };
       description = null;
       packages = [ ];
+      # Autolith-only: :prompt | :read-only | :allow | :deny (default :prompt).
+      approval = null;
     }
     // s;
 
@@ -92,11 +101,7 @@ in
     }:
     let
       servers = validateServers (normalizeServers mcpServers);
-      enabledTools = lib.filter (t: lib.elem t tools) [
-        "pi"
-        "cursor"
-        "antigravity"
-      ];
+      enabledTools = lib.filter (t: lib.elem t tools) knownTools;
 
       rendered = map (p: skillsLib.renderSkill (skillsLib.evalPrompt p)) prompts;
 
@@ -123,33 +128,21 @@ in
         ) rendered
       );
 
-      piMcp =
-        if lib.elem "pi" enabledTools then
+      toolMcp =
+        t:
+        if lib.elem t enabledTools then
           mcp {
             inherit pkgs;
             inherit servers;
-            target = "pi";
+            target = t;
           }
         else
           null;
-      cursorMcp =
-        if lib.elem "cursor" enabledTools then
-          mcp {
-            inherit pkgs;
-            inherit servers;
-            target = "cursor";
-          }
-        else
-          null;
-      antigravityMcp =
-        if lib.elem "antigravity" enabledTools then
-          mcp {
-            inherit pkgs;
-            inherit servers;
-            target = "antigravity";
-          }
-        else
-          null;
+
+      piMcp = toolMcp "pi";
+      cursorMcp = toolMcp "cursor";
+      antigravityMcp = toolMcp "antigravity";
+      autolithMcp = toolMcp "autolith";
     in
     if duplicateNames == [ ] then
       pkgs.runCommandLocal name { } (
@@ -168,6 +161,10 @@ in
         + lib.optionalString (antigravityMcp != null) ''
           mkdir -p "$out/antigravity"
           cp ${antigravityMcp} "$out/antigravity/mcp_config.json"
+        ''
+        + lib.optionalString (autolithMcp != null) ''
+          mkdir -p "$out/autolith"
+          cp ${autolithMcp} "$out/autolith/mcp.sexp"
         ''
       )
     else
