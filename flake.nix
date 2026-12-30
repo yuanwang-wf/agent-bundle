@@ -91,6 +91,7 @@
           promptFromMarkdown
           skillFromDir
           degradeToSkill
+          autolithProcessEnvironment
           ;
       };
 
@@ -189,6 +190,8 @@
               ! grep -q 'disabled-one' ${alPkg}/autolith/mcp.sexp
               # Two server plists, one outer list — closing should be ))) not )).
               tail -1 ${alPkg}/autolith/mcp.sexp | grep -q ')))'
+              # Literals must use :environment SOURCE, never ("KEY" "literal").
+              ! grep -E '\("[^"]+" "[^"]+"\)' ${alPkg}/autolith/mcp.sexp
               test -f ${alPkg}/skills/example-skill/SKILL.md
               touch $out
             '';

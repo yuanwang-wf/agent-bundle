@@ -141,25 +141,22 @@ let
 
   lispString = s: "\"${escapeLisp s}\"";
 
-  # Whole-value `$NAME` / `${NAME}` → Autolith `:environment "NAME"`.
-  # Mixed literals keep their string form (Autolith has no partial expansion).
-  envRef =
-    value:
-    let
-      s = toString value;
-      m = builtins.match "\\$\\{?([A-Za-z_][A-Za-z0-9_]*)\\}?" s;
-    in
-    if m != null then
-      ":environment ${lispString (builtins.head m)}"
-    else
-      lispString s;
+  # Autolith only accepts (TARGET :environment SOURCE) — never string literals.
+  # See ./autolith-mcp-env.nix for SOURCE naming (refs vs AUTOLITH_MCP_*).
+  inherit (import ./autolith-mcp-env.nix { inherit lib; }) envSourceName;
 
   lispList = items: "(${lib.concatStringsSep " " items})";
 
-  alistEntry = name: value: "(${lispString name} ${envRef value})";
+  alistEntry =
+    serverName: key: value:
+    "(${lispString key} :environment ${lispString (envSourceName serverName key value)})";
 
   alist =
-    attrs: if attrs == { } then "()" else lispList (lib.mapAttrsToList alistEntry attrs);
+    serverName: attrs:
+    if attrs == { } then
+      "()"
+    else
+      lispList (lib.mapAttrsToList (alistEntry serverName) attrs);
 
   commandFor =
     name: server:
@@ -188,7 +185,7 @@ let
           ":type :http"
           ":url ${lispString server.url}"
         ]
-        ++ lib.optional (server.headers != { }) ":headers\n   ${alist server.headers}"
+        ++ lib.optional (server.headers != { }) ":headers\n   ${alist name server.headers}"
       )
     else
       lib.concatStringsSep "\n   " (
@@ -200,7 +197,7 @@ let
           ":arguments ${lispList (map (a: lispString (toCommand a)) server.args)}"
         )
         ++ [ ":directory ${dir}" ]
-        ++ lib.optional (server.env != { }) ":environment\n   ${alist server.env}"
+        ++ lib.optional (server.env != { }) ":environment\n   ${alist name server.env}"
       );
 
   approvalKeyword =

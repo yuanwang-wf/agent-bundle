@@ -7,10 +7,13 @@ let
   skills = import ./skills.nix { inherit lib; };
   markdown = import ./markdown.nix { inherit lib; };
   degrade = import ./degrade.nix { inherit lib; };
+  autolithMcpEnv = import ./autolith-mcp-env.nix { inherit lib; };
 in
 {
   inherit (core) normalizeServers validateServers hasMcp mkAgentBundlePackage;
   inherit (skills) evalPrompt renderSkill;
   inherit (markdown) parseMarkdownDoc promptFromMarkdown skillFromDir;
   inherit (degrade) degradeToSkill;
+  # Literal MCP env/header values → process env for the Autolith wrapper.
+  autolithProcessEnvironment = autolithMcpEnv.processEnvironment;
 }

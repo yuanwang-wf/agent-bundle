@@ -196,9 +196,12 @@ programs.agent-bundle = {
 Server names must match `[A-Za-z0-9_-]+`. A name with a space or other
 characters is rejected at eval time.
 
-Whole-value env refs (`$NAME` or `${NAME}`) are tool-specific. Mixed
-strings such as `"Bearer ${TOKEN}"` stay literals for Autolith — put the
-full value (including `Bearer `) in the environment variable instead.
+Whole-value env refs (`$NAME`, `${NAME}`, or `{env:NAME}`) become
+Autolith `(TARGET :environment "NAME")`. Literal env/header values cannot
+appear as strings in `mcp.sexp` (Autolith rejects them); they are rewritten
+to `AUTOLITH_MCP_<server>_<KEY>` sources. Use
+`lib.autolithProcessEnvironment` to get the process env attrset the Autolith
+wrapper must set for those literals.
 
 ## Hacking
 
