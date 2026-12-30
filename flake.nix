@@ -178,13 +178,17 @@
               test ! -e ${alPkg}/cursor/mcp.json
               test ! -e ${alPkg}/antigravity/mcp_config.json
               grep -q '(:version 1' ${alPkg}/autolith/mcp.sexp
-              grep -q ':name "docs"' ${alPkg}/autolith/mcp.sexp
+              # :servers must wrap entries in an outer list ((…) (…)).
+              grep -q ':servers$' ${alPkg}/autolith/mcp.sexp || grep -q ':servers (' ${alPkg}/autolith/mcp.sexp
+              grep -q '(:name "docs"' ${alPkg}/autolith/mcp.sexp
               grep -q ':environment "DOCS_TOKEN"' ${alPkg}/autolith/mcp.sexp
               grep -q ':tool-timeout-seconds 30' ${alPkg}/autolith/mcp.sexp
-              grep -q ':name "local"' ${alPkg}/autolith/mcp.sexp
+              grep -q '(:name "local"' ${alPkg}/autolith/mcp.sexp
               grep -q ':type :stdio' ${alPkg}/autolith/mcp.sexp
               grep -q ':environment "AUTOLITH_SERVICE_TOKEN"' ${alPkg}/autolith/mcp.sexp
               ! grep -q 'disabled-one' ${alPkg}/autolith/mcp.sexp
+              # Two server plists, one outer list — closing should be ))) not )).
+              tail -1 ${alPkg}/autolith/mcp.sexp | grep -q ')))'
               test -f ${alPkg}/skills/example-skill/SKILL.md
               touch $out
             '';

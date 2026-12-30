@@ -227,10 +227,17 @@ let
     in
     "(${lib.concatStringsSep "\n  " fields})";
 
+  # Autolith wants `:servers ((…) (…))` — a list of server plists. Emitting
+  # bare adjacent plists after `:servers` makes later forms look like keys
+  # without values ("An MCP native object has a property without a value").
   sexpText =
     let
       forms = map (n: serverForm n enabled.${n}) (lib.attrNames enabled);
-      body = if forms == [ ] then "()" else "\n ${lib.concatStringsSep "\n " forms}";
+      body =
+        if forms == [ ] then
+          " ()"
+        else
+          "\n (${lib.concatStringsSep "\n  " forms})";
     in
     ''
       (:version 1
